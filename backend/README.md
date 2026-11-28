@@ -66,8 +66,8 @@ Shuffle and queue strategies are TOML-only. See `.env.example` and `config.examp
 
 | Method | Path | Purpose |
 |:--|:--|:--|
-| `GET` | `/health` | Liveness probe |
-| `HEAD` | `/health` | Liveness probe without a body (`wget --spider`) |
+| `GET` | `/health` | Health probe: `503 {"status":"starting"}` until the startup scan finishes, then `200` |
+| `HEAD` | `/health` | Health probe without a body (`wget --spider`) |
 | `GET` | `/ws` | WebSocket playback channel |
 | `GET` | `/swagger` | Interactive API explorer |
 | `GET` | `/openapi.yaml` | Raw OpenAPI spec |

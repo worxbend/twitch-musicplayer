@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -30,6 +33,32 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	// Bound before the library scan, so a busy port fails at once and
+	// /health answers while a large library is still being indexed.
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.Port))
+	if err != nil {
+		log.Fatalf("listen: %v", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	// Restoring default signal handling once shutdown starts lets a second
+	// Ctrl-C kill a shutdown that hangs.
+	context.AfterFunc(ctx, stop)
+	err = run(ctx, cfg, ln)
+	stop()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("shutdown complete.")
+}
+
+// run serves the radio on ln until ctx ends, then shuts down gracefully. The
+// API answers 503 until the startup library scan has finished. run returns
+// only after every goroutine it started has stopped and the Bloom filter and
+// play history are saved; it closes ln.
+func run(ctx context.Context, cfg *config.Config, ln net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	// ── In-memory repositories ────────────────────────────────────────────────
 	songRepo := repository.NewMemSongRepo()
@@ -70,7 +99,6 @@ func main() {
 
 	// ── WebSocket hub ─────────────────────────────────────────────────────────
 	hub := websocket.NewHub()
-	go hub.Run()
 
 	// ── File watcher ──────────────────────────────────────────────────────────
 	fsWatcher, err := watcher.New(
@@ -81,7 +109,8 @@ func main() {
 		func(_ *models.Song) { broadcastQueueUpdated(context.Background(), hub, queueMgr, "new_file") },
 	)
 	if err != nil {
-		log.Fatalf("watcher init failed: %v", err)
+		ln.Close() //nolint:errcheck // the watcher error is the one to report
+		return fmt.Errorf("watcher init failed: %w", err)
 	}
 	fsWatcher.OnRemoved = func(_ []*models.Song) {
 		broadcastQueueUpdated(context.Background(), hub, queueMgr, "file_removed")
@@ -90,12 +119,17 @@ func main() {
 		onSongUpdated(context.Background(), stateTracker, hub, queueMgr, song)
 	}
 
+	// Every goroutine joins wg, so no autosave is mid-write when run returns.
+	var wg sync.WaitGroup
+	wg.Go(hub.Run)
+
 	// ── HTTP API handlers ─────────────────────────────────────────────────────
 	songsH := api.NewSongsHandler(songRepo, cfg.MusicDir)
 	queueH := api.NewQueueHandler(queueMgr, hub)
 	playerH := api.NewPlayerHandler(queueRepo, queueMgr, hub, stateTracker, cfg.OBS.NowPlayingFormat)
 
 	// ── HTTP server ───────────────────────────────────────────────────────────
+	var ready atomic.Bool
 	httpServer := server.New(server.Options{
 		Port:           cfg.Port,
 		Hub:            hub,
@@ -106,12 +140,19 @@ func main() {
 		QueueMgr:       queueMgr,
 		StateTracker:   stateTracker,
 		AllowedOrigins: cfg.Server.AllowedOrigins,
+		Ready:          ready.Load,
 	})
+	var serveErr error
+	serveDone := make(chan struct{})
+	wg.Go(func() {
+		defer close(serveDone)
+		serveErr = httpServer.Serve(ln)
+	})
+	log.Printf("lofi-radio  port=%d  music=%s  bloom=%s  shuffle=%s  queue=%s",
+		cfg.Port, cfg.MusicDir, cfg.BloomPath, cfg.Shuffle.Strategy, cfg.Queue.Strategy)
+	log.Printf("swagger UI: http://localhost:%d/swagger", cfg.Port)
 
 	// ── Bootstrap ─────────────────────────────────────────────────────────────
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
 	scanSummary, err := fsWatcher.ScanExisting(ctx)
 	if err != nil {
 		log.Printf("warning: scan existing failed: %v", err)
@@ -135,44 +176,40 @@ func main() {
 		log.Printf("warning: list queue failed: %v", err)
 	}
 	logStartupInventory(cfg, scanSummary, songs, queueItems, queueMgr.InitialQueueTarget(), queuedAdded)
+	ready.Store(true)
 
-	go func() {
+	wg.Go(func() {
 		if err := fsWatcher.Start(ctx); err != nil {
 			log.Printf("watcher stopped: %v", err)
 		}
-	}()
-	go playedTracker.RunAutosave(ctx, cfg.BloomPath, time.Minute, log.Printf)
-	go runHistoryAutosave(ctx, stateTracker, historyPath, time.Minute)
+	})
+	wg.Go(func() { playedTracker.RunAutosave(ctx, cfg.BloomPath, time.Minute, log.Printf) })
+	wg.Go(func() { runHistoryAutosave(ctx, stateTracker, historyPath, time.Minute) })
 
 	// ── Shutdown ──────────────────────────────────────────────────────────────
-	done := make(chan bool, 1)
-	go func() {
-		<-ctx.Done()
-		log.Println("shutting down gracefully…")
-		stop()
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		shutdownSequence{
-			hub:         hub,
-			server:      httpServer,
-			nowPlaying:  stateTracker,
-			bloom:       playedTracker,
-			bloomPath:   cfg.BloomPath,
-			history:     stateTracker,
-			historyPath: historyPath,
-		}.run(shutCtx)
-		done <- true
-	}()
-
-	log.Printf("lofi-radio  port=%d  music=%s  bloom=%s  shuffle=%s  queue=%s",
-		cfg.Port, cfg.MusicDir, cfg.BloomPath, cfg.Shuffle.Strategy, cfg.Queue.Strategy)
-	log.Printf("swagger UI: http://localhost:%d/swagger", cfg.Port)
-
-	if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("http server error: %s", err)
+	select {
+	case <-ctx.Done():
+	case <-serveDone:
 	}
-	<-done
-	fmt.Println("shutdown complete.")
+	log.Println("shutting down gracefully…")
+	cancel()
+	shutCtx, cancelShut := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShut()
+	shutdownSequence{
+		hub:         hub,
+		server:      httpServer,
+		nowPlaying:  stateTracker,
+		bloom:       playedTracker,
+		bloomPath:   cfg.BloomPath,
+		history:     stateTracker,
+		historyPath: historyPath,
+	}.run(shutCtx)
+	wg.Wait()
+
+	if errors.Is(serveErr, http.ErrServerClosed) {
+		return nil
+	}
+	return fmt.Errorf("http server error: %w", serveErr)
 }
 
 // sidecarPath returns where a file kept next to the Bloom file lives: the

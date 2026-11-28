@@ -33,6 +33,10 @@ type Hub struct {
 	// closing is set by Shutdown (guarded by mu). Once set, Register refuses
 	// new clients and goPump stops tracking pumps.
 	closing bool
+	// stopped is closed once, by Shutdown, to end Run. broadcast is never
+	// closed, so a late Broadcast cannot panic.
+	stopped  chan struct{}
+	stopOnce sync.Once
 	// pumps counts write pumps Shutdown waits for. Add only runs under mu
 	// while closing is false, so no Add can race Shutdown's Wait.
 	pumps sync.WaitGroup
@@ -66,6 +70,7 @@ func NewHub() *Hub {
 	return &Hub{
 		clients:       make(map[*Client]struct{}),
 		broadcast:     make(chan Message, 256),
+		stopped:       make(chan struct{}),
 		clearGrace:    lastPlayerClearGrace,
 		dryClearGrace: dryQueueClearGrace,
 		logf:          log.Printf,
@@ -73,12 +78,18 @@ func NewHub() *Hub {
 	}
 }
 
-// Run delivers queued broadcasts to clients. It must be started in its own
-// goroutine. Register and Unregister do not go through Run: they edit the
-// client set directly under h.mu so their order is never reshuffled.
+// Run delivers queued broadcasts to clients until Shutdown. It must be
+// started in its own goroutine. Register and Unregister do not go through
+// Run: they edit the client set directly under h.mu so their order is never
+// reshuffled.
 func (h *Hub) Run() {
-	for msg := range h.broadcast {
-		h.deliver(msg)
+	for {
+		select {
+		case msg := <-h.broadcast:
+			h.deliver(msg)
+		case <-h.stopped:
+			return
+		}
 	}
 }
 
@@ -295,10 +306,11 @@ func (h *Hub) goPump(pump func()) {
 	}()
 }
 
-// Shutdown closes every client with 1001 Going Away, refuses new ones, and
-// waits for the write pumps to send their close frames. It returns ctx.Err()
+// Shutdown ends Run, closes every client with 1001 Going Away, refuses new
+// ones, and waits for the write pumps to send their close frames. It returns ctx.Err()
 // if ctx ends first. Safe to call more than once.
 func (h *Hub) Shutdown(ctx context.Context) error {
+	h.stopOnce.Do(func() { close(h.stopped) })
 	h.mu.Lock()
 	h.closing = true
 	h.cancelClearLocked()

@@ -5,6 +5,8 @@ info:
   description: >
     Backend API for the Lofi Radio player. Handles song library, playback queue,
     player state, and audio streaming. Real-time updates are delivered via WebSocket at `/ws`.
+    Until the startup library scan finishes, every `/v1` operation and `/ws` answer
+    503 `{"error":"starting"}`.
 
 servers:
   - url: http://localhost:8080
@@ -34,6 +36,16 @@ paths:
                   status:
                     type: string
                     example: up
+        "503":
+          description: Startup library scan still running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: starting
     head:
       summary: Health check (headers only)
       description: Same as GET without a body. Used by probes such as `wget --spider`.
@@ -41,6 +53,8 @@ paths:
       responses:
         "200":
           description: Service is healthy
+        "503":
+          description: Startup library scan still running
 
   /v1/songs:
     get:

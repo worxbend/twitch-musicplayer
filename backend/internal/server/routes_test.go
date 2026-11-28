@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"lofi-radio-backend/internal/models"
 	"lofi-radio-backend/internal/player"
 	"lofi-radio-backend/internal/repository"
+	"lofi-radio-backend/internal/websocket"
 )
 
 func serveHealth(t *testing.T, method string) *httptest.ResponseRecorder {
@@ -208,5 +210,76 @@ func TestHeadOnGetRoutes(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// readyTestRoutes serves the full router with the given readiness, over a
+// real listener so HEAD bodies are dropped as in production.
+func readyTestRoutes(t *testing.T, ready bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(buildRoutes(Options{
+		Songs:        api.NewSongsHandler(repository.NewMemSongRepo(), t.TempDir()),
+		Hub:          websocket.NewHub(),
+		QueueMgr:     idleQueueManager{},
+		StateTracker: player.NewStateTracker(),
+		Ready:        func() bool { return ready },
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestReadinessGate(t *testing.T) {
+	tests := []struct {
+		name, method, path string
+		wantStarting       int
+		wantReady          int
+		wantStartingBody   string
+	}{
+		{name: "health get", method: http.MethodGet, path: "/health",
+			wantStarting: http.StatusServiceUnavailable, wantReady: http.StatusOK, wantStartingBody: `{"status":"starting"}`},
+		{name: "health head", method: http.MethodHead, path: "/health",
+			wantStarting: http.StatusServiceUnavailable, wantReady: http.StatusOK},
+		{name: "api", method: http.MethodGet, path: "/v1/songs",
+			wantStarting: http.StatusServiceUnavailable, wantReady: http.StatusOK, wantStartingBody: `{"error":"starting"}`},
+		// Without an Upgrade header a ready /ws refuses the handshake.
+		{name: "websocket", method: http.MethodGet, path: "/ws",
+			wantStarting: http.StatusServiceUnavailable, wantReady: http.StatusBadRequest, wantStartingBody: `{"error":"starting"}`},
+		{name: "swagger", method: http.MethodGet, path: "/swagger",
+			wantStarting: http.StatusOK, wantReady: http.StatusOK},
+		{name: "openapi spec", method: http.MethodGet, path: "/openapi.yaml",
+			wantStarting: http.StatusOK, wantReady: http.StatusOK},
+	}
+	for _, ready := range []bool{false, true} {
+		srv := readyTestRoutes(t, ready)
+		for _, tt := range tests {
+			t.Run(fmt.Sprintf("%s ready=%v", tt.name, ready), func(t *testing.T) {
+				req, err := http.NewRequest(tt.method, srv.URL+tt.path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := srv.Client().Do(req)
+				if err != nil {
+					t.Fatalf("%s %s: %v", tt.method, tt.path, err)
+				}
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				if err != nil {
+					t.Fatalf("read body: %v", err)
+				}
+
+				want := tt.wantReady
+				if !ready {
+					want = tt.wantStarting
+				}
+				if resp.StatusCode != want {
+					t.Fatalf("status = %d, want %d", resp.StatusCode, want)
+				}
+				if !ready && tt.wantStartingBody != "" {
+					if got := strings.TrimSpace(string(body)); got != tt.wantStartingBody {
+						t.Fatalf("body = %q, want %q", got, tt.wantStartingBody)
+					}
+				}
+			})
+		}
 	}
 }

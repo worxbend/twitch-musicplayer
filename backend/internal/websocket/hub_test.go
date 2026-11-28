@@ -239,6 +239,27 @@ func TestShutdownIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestRunReturnsAfterShutdown lets main join the hub goroutine on shutdown.
+func TestRunReturnsAfterShutdown(t *testing.T) {
+	h := NewHub()
+	returned := make(chan struct{})
+	go func() {
+		h.Run()
+		close(returned)
+	}()
+
+	if err := h.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown = %v, want nil", err)
+	}
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("Run did not return within 1s of Shutdown")
+	}
+	// broadcast stays open, so a late Broadcast must not panic.
+	h.Broadcast(Message{Type: MsgNowPlaying})
+}
+
 func TestShutdownRespectsContext(t *testing.T) {
 	h := NewHub()
 	h.pumps.Add(1) // a pump that never finishes

@@ -27,8 +27,12 @@ GET /health
 HEAD /health
 ```
 
-Returns `200` when the HTTP process is alive. `HEAD` returns the same status without a body,
-for probes such as `wget --spider`.
+Returns `200` `{"status":"up"}` once the server is ready. The port opens at once on startup,
+but until the library scan finishes `/health` returns `503` `{"status":"starting"}`, and every
+`/v1/*` route and `/ws` return `503` `{"error":"starting"}`. `/swagger` and `/openapi.yaml`
+answer during the scan. `HEAD` returns the same status without a body, for probes such as
+`wget --spider`, which exits non-zero on the `503`, so container healthchecks stay starting until
+the library is indexed.
 
 ## 🎵 Songs
 

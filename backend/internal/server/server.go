@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -28,6 +29,9 @@ type Options struct {
 	// AllowedOrigins are the browser origins allowed to open /ws, read API
 	// responses and send writes. BaseURL's own origin is always allowed.
 	AllowedOrigins []string
+	// Ready reports whether the startup library scan has finished. Until it
+	// does, /health, /v1/* and /ws answer 503. Nil means always ready.
+	Ready func() bool
 }
 
 // New wires up the Chi router and returns a configured *http.Server.
@@ -73,7 +77,35 @@ func noSniff(next http.Handler) http.Handler {
 	})
 }
 
+// requireReady answers 503 {"error":"starting"} on /v1/* and /ws until ready
+// reports true, so no client sees a half-indexed library and no player gets
+// a library_empty error mid-scan. /health reports readiness itself;
+// /swagger and the spec stay open.
+func requireReady(ready func() bool) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !ready() && (r.URL.Path == "/ws" || strings.HasPrefix(r.URL.Path, "/v1/")) {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "starting"})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// writeJSON sends body as JSON with status, matching the api package's
+// responses.
+func writeJSON(w http.ResponseWriter, status int, body map[string]string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body) //nolint:errcheck
+}
+
 func buildRoutes(opts Options) http.Handler {
+	ready := opts.Ready
+	if ready == nil {
+		ready = func() bool { return true }
+	}
 	allowOrigin := newOriginPolicy(opts.AllowedOrigins, opts.BaseURL)
 	r := chi.NewRouter()
 	// First, so 404/405, CORS preflights, foreign-write 403s and recovered
@@ -92,17 +124,24 @@ func buildRoutes(opts Options) http.Handler {
 	// GetHead routes HEAD to the GET handler of any path without its own
 	// HEAD route; net/http drops the body, so clients get headers only.
 	r.Use(middleware.GetHead)
+	r.Use(requireReady(ready))
 
 	// HEAD is registered alongside GET because probes commonly use it —
 	// `wget --spider` and most load balancers send HEAD, and chi would
 	// otherwise answer 405 and report a healthy service as down.
+	// wget exits non-zero on the 503, so container healthchecks stay
+	// "starting" until the library scan has finished.
 	health := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		status, state := http.StatusOK, "up"
+		if !ready() {
+			status, state = http.StatusServiceUnavailable, "starting"
+		}
 		if r.Method == http.MethodHead {
-			w.WriteHeader(http.StatusOK)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]string{"status": "up"}) //nolint:errcheck
+		writeJSON(w, status, map[string]string{"status": state})
 	}
 	r.Get("/health", health)
 	r.Head("/health", health)

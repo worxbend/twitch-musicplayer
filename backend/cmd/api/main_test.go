@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	ws "github.com/gorilla/websocket"
 
 	"lofi-radio-backend/internal/config"
 	"lofi-radio-backend/internal/models"
@@ -462,5 +465,133 @@ func TestOnSongUpdatedSkipsSongNoLongerCurrent(t *testing.T) {
 	}
 	if cur := tracker.GetCurrentSong(); cur.ID != "b" {
 		t.Errorf("current song = %q, want b", cur.ID)
+	}
+}
+
+// TestRunBoots starts the whole backend on a random port with a one-song
+// library, plays that song over /ws, and checks that shutdown returns nil
+// and saves the Bloom filter and the play history.
+func TestRunBoots(t *testing.T) {
+	musicDir := t.TempDir()
+	// The watcher indexes files without tags, so any bytes will do.
+	if err := os.WriteFile(filepath.Join(musicDir, "a.mp3"), []byte("not really audio"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bloomPath := filepath.Join(t.TempDir(), "radio.bloom")
+	t.Chdir(t.TempDir()) // so no config.toml is picked up
+	for name, value := range map[string]string{
+		"LOFI_CONFIG": "", "PORT": "", "BASE_URL": "", "ALLOWED_ORIGINS": "",
+		"MUSIC_DIR": musicDir, "BLOOM_PATH": bloomPath,
+	} {
+		t.Setenv(name, value)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	exited := make(chan struct{})
+	go func() {
+		defer close(exited)
+		runErr <- run(ctx, cfg, ln)
+	}()
+	// Before the temp dirs are removed, so no late save writes into them.
+	t.Cleanup(func() {
+		cancel()
+		<-exited
+	})
+
+	// Without keep-alives no spare dialed connection sits unused, which
+	// server.Shutdown would wait 5s for before treating it as idle.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	waitHealthy(t, client, "http://"+addr)
+	var list struct {
+		Total int `json:"total"`
+	}
+	getJSON(t, client, "http://"+addr+"/v1/songs", &list)
+	if list.Total != 1 {
+		t.Fatalf("GET /v1/songs total = %d, want 1", list.Total)
+	}
+	playNextSong(t, "ws://"+addr+"/ws?role=player")
+
+	cancel()
+	select {
+	case err := <-runErr:
+		if err != nil {
+			t.Fatalf("run = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not return within 5s of cancel")
+	}
+	for _, path := range []string{bloomPath, sidecarPath(bloomPath, ".history.json")} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("not saved on shutdown: %v", err)
+		}
+	}
+}
+
+// waitHealthy polls GET base/health until it answers 200, failing after 10s.
+func waitHealthy(t *testing.T, client *http.Client, base string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(base + "/health")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("/health did not answer 200 within 10s")
+}
+
+// getJSON decodes the 200 response of GET url into out.
+func getJSON(t *testing.T, client *http.Client, url string, out any) {
+	t.Helper()
+	resp, err := client.Get(url)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s: status %d", url, resp.StatusCode)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatalf("GET %s: decode: %v", url, err)
+	}
+}
+
+// playNextSong connects as a player, sends need_song and waits for the
+// play_song frame, so the play history has an entry to save.
+func playNextSong(t *testing.T, url string) {
+	t.Helper()
+	conn, _, err := ws.DefaultDialer.Dial(url, nil)
+	if err != nil {
+		t.Fatalf("dial %s: %v", url, err)
+	}
+	defer conn.Close()
+	if err := conn.WriteJSON(websocket.Message{Type: websocket.MsgNeedSong}); err != nil {
+		t.Fatalf("send need_song: %v", err)
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		var msg websocket.Message
+		if err := conn.ReadJSON(&msg); err != nil {
+			t.Fatalf("waiting for play_song: %v", err)
+		}
+		if msg.Type == websocket.MsgPlaySong {
+			return
+		}
 	}
 }
