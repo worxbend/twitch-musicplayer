@@ -1,7 +1,7 @@
 # ── Build stage ───────────────────────────────────────────────────────────────
 # The compiler runs on the build host and cross-compiles for the target, so a
 # multi-platform build never emulates the Go toolchain.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm AS builder
 ARG TARGETOS TARGETARCH
 
 WORKDIR /app
