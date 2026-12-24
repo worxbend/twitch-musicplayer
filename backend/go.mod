@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/bits-and-blooms/bloom/v3 v3.7.2
+	github.com/bits-and-blooms/bloom/v3 v3.7.3
 	github.com/bogem/id3v2/v2 v2.1.4
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-chi/chi/v5 v5.5.0
