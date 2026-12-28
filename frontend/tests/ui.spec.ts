@@ -106,7 +106,11 @@ test('scene ramp selection, copy confirmation, and clipboard fallback', { tag: '
   await page.getByLabel('Colour ramp').selectOption('EMBER');
   const equaliser = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Equaliser', exact: true }) });
   await expect(equaliser.getByRole('link', { name: 'Open scene' })).toHaveAttribute('href', '/bars?ramp=EMBER');
+  await expect(equaliser.getByRole('link', { name: 'Background' })).toHaveAttribute('href', '/bars-bg?ramp=EMBER');
   await expect(equaliser.getByRole('link', { name: 'Overlay' })).toHaveAttribute('href', '/bars-overlay?ramp=EMBER');
+  await page.getByRole('button', { name: 'Copy Equaliser background URL' }).click();
+  await expect(page.getByRole('status')).toContainText('Browser-source URL copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://127.0.0.1:3100/bars-bg?ramp=EMBER');
   await page.getByRole('button', { name: 'Copy Equaliser overlay URL' }).click();
   await expect(page.getByRole('status')).toContainText('Browser-source URL copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://127.0.0.1:3100/bars-overlay?ramp=EMBER');
@@ -236,6 +240,19 @@ test('admin copies the setlist by keyboard and announces it', async ({ page, con
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setlistText);
   await expect(panel.getByRole('button', { name: 'Copy setlist' })).toBeFocused();
   expect((await new AxeBuilder({ page }).include('.history-panel').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze()).violations).toEqual([]);
+});
+
+test('admin copies the setlist since the stream started', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await mockStation(page);
+  await page.goto('/admin');
+  const panel = page.getByRole('region', { name: 'Recently played' });
+  await expect(panel.getByRole('listitem')).toHaveCount(2);
+  const setlist = page.waitForRequest(r => new URL(r.url()).searchParams.get('format') === 'text');
+  await panel.getByRole('button', { name: 'Copy since stream start' }).click();
+  expect(new URL((await setlist).url()).searchParams.get('since')).toBe('2026-01-01T19:57:00Z');
+  await expect(page.getByRole('status')).toContainText('Setlist copied: 2 tracks');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setlistText);
 });
 
 test('admin setlist falls back to a selectable text box without a clipboard', async ({ page }) => {

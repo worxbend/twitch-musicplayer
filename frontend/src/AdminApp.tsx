@@ -1,17 +1,19 @@
 import { createSignal, createEffect, createMemo, on, onMount, onCleanup, splitProps, For, Show, type JSX } from 'solid-js';
-import { getBackendURL, getWebSocketURL } from './config/backend';
+import { coverURL, getBackendURL, getWebSocketURL } from './config/backend';
 import { reconnectDelay, HEARTBEAT_MS, isStale, armHandshakeTimeout } from './config/reconnect';
 import { createLatest } from './admin/latestRequest';
 import { connectionAnnouncement, connectionLabel, type AdminConnection } from './admin/connection';
 import { HttpError, errorText, fetchWithTimeout, REQUEST_TIMEOUT_MS } from './admin/request';
 import { isNew, libraryCountText, sortSongs, type LibrarySort } from './admin/librarySort';
 import { blockedIdSet, blockedReason } from './admin/blocked';
+import { MAX_HISTORY, streamStart } from './admin/setlist';
 import { TerminalHeader } from './components/TerminalHeader';
 import { formatDuration } from './format/trackTime';
 
 interface Song {
   id: string; filename: string; title: string; artist: string; album: string;
   duration_secs: number; size_bytes: number; added_at: string;
+  has_cover?: boolean; cover_version?: string;
 }
 interface QueueItem {
   id: string; song_id: string; song?: Song; position: number;
@@ -116,6 +118,13 @@ export function AdminApp() {
   const [blocked, setBlocked] = createSignal<BlockedEntry[]>([]);
   const blockedIds = createMemo(() => blockedIdSet(blocked()));
   const [currentSong, setCurrentSong] = createSignal<Song | null>(null);
+  const [failedCover, setFailedCover] = createSignal<string>();
+  const nowPlayingCover = () => {
+    const song = currentSong();
+    if (!song?.has_cover) return undefined;
+    const url = coverURL(song.id, song.cover_version);
+    return url !== failedCover() ? url : undefined;
+  };
   const [conn, setConn] = createSignal<AdminConnection>('connecting');
   // A fresh id per call makes Solid insert a new node, so a repeated message is re-announced.
   const [notice, setNotice] = createSignal<{ id: number; text: string; error: boolean } | null>(null);
@@ -259,11 +268,19 @@ export function AdminApp() {
     finally { setBusy(''); }
   }
 
-  async function copySetlist() {
+  // The last 50 starts: about two and a half hours of 3-minute tracks.
+  const recentSetlist = () => request('/v1/history?format=text&limit=50', res => res.text());
+  // Every start since the newest run with no gap over 30 minutes began.
+  async function streamSetlist() {
+    const data = await request(`/v1/history?limit=${MAX_HISTORY}`, readJSON);
+    const since = streamStart(data.items ?? []);
+    return since ? request(`/v1/history?format=text&since=${encodeURIComponent(since)}`, res => res.text()) : '';
+  }
+  // Both setlist buttons share this: load the text, copy it, or show the fallback box.
+  async function copySetlist(loadText: () => Promise<string>) {
     setCopyingSetlist(true);
     try {
-      // The server clamps limit to its 50-entry history.
-      const text = await request('/v1/history?format=text&limit=50', res => res.text());
+      const text = await loadText();
       if (disposed) return;
       const count = text.split('\n').filter(Boolean).length;
       try {
@@ -426,17 +443,6 @@ export function AdminApp() {
           <div><p class="console-caption">The broadcast studio</p><h1>Station control</h1><p>Keep the music moving. You’re at the controls.</p></div>
           <div class="connection-box"><span class="status" classList={{'status--live': conn() === 'connected'}}><span class="status-dot" />{connectionLabel(conn())}</span><span>Live library &amp; queue sync</span></div>
         </header>
-        <section class="now-playing-bar" aria-labelledby="now-playing-heading">
-          <div class="broadcast-mark" aria-hidden="true"><span /></div>
-          <div class="now-playing-info">
-            <h2 id="now-playing-heading" class="now-playing-label">{currentSong() ? 'Now playing / current track' : 'Now playing / standby'}</h2>
-            <Show when={currentSong()} fallback={<><div class="now-playing-title">{playerError() ? 'Player status unavailable' : 'Waiting for a listener'}</div><div class="now-playing-artist">{playerError() ? 'Check the backend connection.' : 'Open the player to start the station.'}</div></>}>
-              {song => <><div class="now-playing-title">{songLabel(song())}</div><div class="now-playing-artist">{song().artist || 'Unknown artist'}<span class="now-duration">{formatDuration(song().duration_secs)}</span></div></>}
-            </Show>
-          </div>
-          <a class="btn" href="/">Open player ↗</a>
-          <ActionButton class="btn btn-warning" inactive={() => !!busy() || !currentSong()} onClick={() => void action('/v1/player:skip', 'Skip requested. The player will advance.')}><span aria-hidden="true">≫</span>{busy() === '/v1/player:skip' ? 'Skipping…' : 'Skip track'}</ActionButton>
-        </section>
         <div class="admin-main">
           <section class="song-panel" aria-labelledby="library-heading">
             <div class="panel-header"><h2 id="library-heading" class="panel-title" tabIndex={-1}>Music library</h2><div class="sort-group" role="group" aria-label="Sort library"><button type="button" class="btn" aria-pressed={sort() === 'title'} onClick={() => chooseSort('title')}>A–Z</button><button type="button" class="btn" aria-pressed={sort() === 'recent'} onClick={() => chooseSort('recent')}>Recently added</button></div><span class="panel-meta">{libraryCountText(songs().length, searchQuery())}</span></div>
@@ -487,7 +493,7 @@ export function AdminApp() {
           </section>
         </div>
         <section class="history-panel" aria-labelledby="history-heading">
-          <div class="panel-header"><h2 id="history-heading" class="panel-title" tabIndex={-1}>Recently played</h2><ActionButton class="btn" inactive={() => copyingSetlist() || !pastHistory().length} onClick={() => void copySetlist()}>Copy setlist</ActionButton></div>
+          <div class="panel-header"><h2 id="history-heading" class="panel-title" tabIndex={-1}>Recently played</h2><div class="panel-actions"><ActionButton class="btn" inactive={() => copyingSetlist() || !pastHistory().length} onClick={() => void copySetlist(recentSetlist)}>Copy setlist</ActionButton><ActionButton class="btn" aria-label="Copy since stream start: every track after the last 30-minute break" inactive={() => copyingSetlist() || !pastHistory().length} onClick={() => void copySetlist(streamSetlist)}>Copy since stream start</ActionButton></div></div>
           <Show when={setlistFallback() !== null}><label class="setlist-copy">Setlist<textarea aria-label="Setlist" readonly rows={6} value={setlistFallback() ?? ''} onFocus={e => e.currentTarget.select()} /></label></Show>
           <Show when={!historyError()} fallback={<div class="empty-state"><h3>History unavailable</h3><p>Live updates will resume when the backend reconnects.</p><button class="btn" onClick={() => retry('history-heading', fetchHistory)}>Retry</button></div>}>
             <Show when={pastHistory().length} fallback={<div class="empty-state"><p>No songs played yet.</p></div>}>
@@ -517,6 +523,25 @@ export function AdminApp() {
         </section>
         <footer class="terminal-footer"><span>Your station. Your selection.</span><span>{busy() ? 'Executing request…' : 'All controls in sync with your station.'}</span></footer>
       </main>
+      <section class="now-playing-bar" aria-labelledby="now-playing-heading">
+        <div class="now-playing-bar-inner">
+          <div class="now-playing-track">
+            <Show when={nowPlayingCover()} keyed fallback={<div class="broadcast-mark" aria-hidden="true"><span /></div>}>
+              {url => <img class="now-playing-cover" src={url} alt="" width="56" height="56" decoding="async" onError={() => setFailedCover(url)} />}
+            </Show>
+            <div class="now-playing-info">
+              <h2 id="now-playing-heading" class="now-playing-label">{currentSong() ? 'Now playing / current track' : 'Now playing / standby'}</h2>
+              <Show when={currentSong()} fallback={<><div class="now-playing-title">{playerError() ? 'Player status unavailable' : 'Waiting for a listener'}</div><div class="now-playing-artist"><span class="now-playing-artist-text">{playerError() ? 'Check the backend connection.' : 'Open the player to start the station.'}</span></div></>}>
+                {song => <><div class="now-playing-title">{songLabel(song())}</div><div class="now-playing-artist"><span class="now-playing-artist-text">{song().artist || 'Unknown artist'}</span><span class="now-duration">{formatDuration(song().duration_secs)}</span></div></>}
+              </Show>
+            </div>
+          </div>
+          <div class="now-playing-actions">
+            <a class="btn" href="/">Open player ↗</a>
+            <ActionButton class="btn btn-warning" inactive={() => !!busy() || !currentSong()} onClick={() => void action('/v1/player:skip', 'Skip requested. The player will advance.')}><span aria-hidden="true">≫</span>{busy() === '/v1/player:skip' ? 'Skipping…' : 'Skip track'}</ActionButton>
+          </div>
+        </div>
+      </section>
       <dialog ref={clearDialog!} class="terminal-dialog" aria-labelledby="clear-title" aria-describedby="clear-description">
         <form method="dialog"><h2 id="clear-title">Clear the queue?</h2><p id="clear-description">Remove all upcoming tracks. The current track keeps playing. Automatic rotation may refill the queue.</p><div class="dialog-actions"><button class="btn" autofocus>Keep queue</button><button class="btn btn-danger" onClick={() => void action('/v1/queue:clear', 'Queue cleared.')}>Clear queue</button></div></form>
       </dialog>

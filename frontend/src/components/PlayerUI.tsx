@@ -109,30 +109,114 @@ export function PlayerUI(props: Props) {
       <TerminalHeader active="player" />
       <main id="main" class="player-workspace" tabIndex={-1}>
         <div class="session-header">
-          <div><p class="session-caption">An after-hours listening room</p><h1>{props.sceneName || 'Ambient frequency'}</h1><p class="session-description">{props.sceneSlug ? 'Sound, made visible.' : 'Soft rain. Deep grooves. Your own orbit.'}</p></div>
-          <div class="session-meta"><span class="status" classList={{'status--live': status().live}}><span class="status-dot" />{status().label}</span><time>{time()}</time><span class="session-location">Local transmission</span></div>
+          <div>
+            <p class="session-caption">An after-hours listening room</p>
+            <h1>{props.sceneName || 'Ambient frequency'}</h1>
+            <p class="session-description">{props.sceneSlug ? 'Sound, made visible.' : 'Soft rain. Deep grooves. Your own orbit.'}</p>
+          </div>
+          <div class="session-meta">
+            <span class="status" classList={{ 'status--live': status().live }}><span class="status-dot" />{status().label}</span>
+            <time>{time()}</time>
+            <span class="session-location">Local transmission</span>
+          </div>
         </div>
         <p class="sr-only" role="status" aria-live="polite">{`${status().label}. ${status().detail}`}</p>
         <Show when={!status().live}>
-          <div class="player-message"><span class="message-prompt" aria-hidden="true">◉</span><p>{status().detail}</p><Show when={props.playbackStatus() === 'blocked'}><button type="button" class="btn btn-primary" aria-disabled={enabling() ? 'true' : undefined} onClick={() => void enableAudio()}>{enabling() ? 'Starting audio…' : 'Enable audio ▶'}</button></Show><Show when={props.playbackStatus() === 'playing' && props.paused?.()}><button class="btn btn-primary" onClick={() => props.audio()?.play()}>Resume ▶</button></Show></div>
+          <div class="player-message">
+            <span class="message-prompt" aria-hidden="true">◉</span>
+            <p>{status().detail}</p>
+            <Show when={props.playbackStatus() === 'blocked'}>
+              <button type="button" class="btn btn-primary" aria-disabled={enabling() ? 'true' : undefined} onClick={() => void enableAudio()}>{enabling() ? 'Starting audio…' : 'Enable audio ▶'}</button>
+            </Show>
+            <Show when={props.playbackStatus() === 'playing' && props.paused?.()}>
+              <button type="button" class="btn btn-primary" onClick={() => props.audio()?.play()}>Resume ▶</button>
+            </Show>
+          </div>
         </Show>
-        <div class="performance-space" aria-hidden="true"><span class="performance-coordinate">{props.sceneSlug || 'ambient'} / {status().live ? 'audio reactive' : 'idle study'}</span><span class="performance-coordinate">Signal field</span></div>
+        <div class="performance-space" aria-hidden="true">
+          <span class="performance-coordinate">{props.sceneSlug || 'ambient'} / {status().live ? 'audio reactive' : 'idle study'}</span>
+          <span class="performance-coordinate">Signal field</span>
+        </div>
         <div class="player-controls">
-        <div class="scene-switcher" role="group" aria-label="Scene selection">
-          <a href={sceneHref('', window.location.search)} aria-current={!props.sceneSlug ? 'page' : undefined}>Ambient</a>
-          <For each={SCENES}>{scene => <a href={sceneHref(scene.slug, window.location.search)} aria-current={props.sceneSlug === scene.slug ? 'page' : undefined}>{scene.label}</a>}</For>
+          <div class="scene-switcher" role="group" aria-label="Scene selection">
+            <a href={sceneHref('', window.location.search)} aria-current={!props.sceneSlug ? 'page' : undefined}>Ambient</a>
+            <For each={SCENES}>{scene => <a href={sceneHref(scene.slug, window.location.search)} aria-current={props.sceneSlug === scene.slug ? 'page' : undefined}>{scene.label}</a>}</For>
+          </div>
+          <section class="player-deck" aria-label="Current track">
+            <div class="np-identity">
+              <Show when={cover()} keyed fallback={<div class="deck-art" aria-hidden="true"><span /></div>}>
+                {url => <img class="np-cover" src={url} alt="" width="56" height="56" decoding="async" onError={() => setFailedCover(url)} />}
+              </Show>
+              <div class="np-info">
+                <span class="np-label">{status().live ? 'Now playing' : 'Current track'}</span>
+                <span id="np-title" title={props.trackName()}>{props.trackName()}</span>
+                <span id="np-artist">{props.trackArtist()}</span>
+              </div>
+            </div>
+            <div class="np-center">
+              <div class="np-transport">
+                <button
+                  type="button"
+                  class="btn btn-play-toggle"
+                  aria-pressed={toggle().pressed}
+                  aria-label="Pause"
+                  aria-disabled={toggle().action === 'none' ? 'true' : undefined}
+                  title="Pause (K)"
+                  onClick={onPlayToggle}
+                >
+                  <span aria-hidden="true">{toggle().pressed ? '▶' : '❚❚'}</span>
+                </button>
+              </div>
+              <div class="np-progress">
+                <span class="np-time np-time--elapsed">{elapsed()}</span>
+                <div
+                  class="np-bar"
+                  role="progressbar"
+                  aria-label="Track progress"
+                  aria-valuenow={Math.round(fraction() * 100)}
+                  aria-valuetext={valueText()}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div class="np-bar-fill" style={{ width: `${fraction() * 100}%` }} />
+                </div>
+                <span class="np-time np-time--remaining">{remaining()}</span>
+                <span class="progress-caption">Continuous playback</span>
+              </div>
+            </div>
+            <div class="np-deck-right">
+              <div class="np-volume">
+                <button
+                  type="button"
+                  class="btn btn-icon"
+                  aria-pressed={muted()}
+                  aria-label="Mute"
+                  title="Mute (M)"
+                  onClick={() => setMuted(m => !m)}
+                >
+                  {muted() ? '×' : '♪'}
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  aria-label="Volume"
+                  title="Volume (- / +)"
+                  value={Math.round(volume() * 100)}
+                  aria-valuetext={volumeValueText(volume(), muted())}
+                  onInput={e => unmuteAt(Number(e.currentTarget.value) / 100)}
+                />
+              </div>
+              <a class="btn deck-link" href="/scenes">Change scene ↗</a>
+            </div>
+          </section>
         </div>
-        <section class="player-deck" aria-label="Current track">
-          <Show when={cover()} keyed fallback={<div class="deck-art" aria-hidden="true"><span /></div>}>
-            {url => <img class="np-cover" src={url} alt="" width="58" height="58" decoding="async" onError={() => setFailedCover(url)} />}
-          </Show>
-          <div class="np-info"><span class="np-label">{status().live ? 'Now playing' : 'Current track'}</span><span id="np-title" title={props.trackName()}>{props.trackName()}</span><span id="np-artist">{props.trackArtist()}</span></div>
-          <div class="np-progress"><div class="np-times"><span>{elapsed()}</span><span>{remaining()}</span></div><div class="np-bar" role="progressbar" aria-label="Track progress" aria-valuenow={Math.round(fraction() * 100)} aria-valuetext={valueText()} aria-valuemin={0} aria-valuemax={100}><div class="np-bar-fill" style={{width: `${fraction() * 100}%`}} /></div><span class="progress-caption">Continuous playback</span></div>
-          <div class="np-volume"><button type="button" class="btn btn-icon" aria-pressed={toggle().pressed} aria-label="Pause" aria-disabled={toggle().action === 'none' ? 'true' : undefined} title="Pause (K)" onClick={onPlayToggle}><span aria-hidden="true">{toggle().pressed ? '▶' : '❚❚'}</span></button><button type="button" class="btn btn-icon" aria-pressed={muted()} aria-label="Mute" title="Mute (M)" onClick={() => setMuted(m => !m)}>{muted() ? '×' : '♪'}</button><input type="range" min="0" max="100" step="1" aria-label="Volume" title="Volume (- / +)" value={Math.round(volume() * 100)} aria-valuetext={volumeValueText(volume(), muted())} onInput={e => unmuteAt(Number(e.currentTarget.value) / 100)} /></div>
-          <a class="btn deck-link" href="/scenes">Change scene ↗</a>
-        </section>
-        </div>
-        <footer class="player-footer"><span>Stay a little longer.</span><span>Your music. Your frequency.</span><a href={sceneHref(props.sceneSlug ?? '', window.location.search, true)}>Clean OBS view ↗</a></footer>
+        <footer class="player-footer">
+          <span>Stay a little longer.</span>
+          <span>Your music. Your frequency.</span>
+          <a href={sceneHref(props.sceneSlug ?? '', window.location.search, true)}>Clean OBS view ↗</a>
+        </footer>
       </main>
     </div>
   );
