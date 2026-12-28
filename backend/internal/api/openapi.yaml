@@ -685,8 +685,10 @@ paths:
     get:
       summary: List recent song starts
       description: >
-        Returns the most recent song starts, newest first. History is kept in
-        memory (last 50 starts) and resets when the server restarts.
+        Returns the most recent song starts, newest first. History keeps the
+        last 1000 starts and survives a restart: it is saved next to the Bloom
+        file as `<name>.history.json`. `since` limits the list to starts at or
+        after a time, for a setlist that covers a whole stream.
         `format=text` returns a plain-text setlist instead, oldest first, one
         `YYYY-MM-DD HH:MM UTC  Artist - Title` line per start, for music
         attribution in a VOD description. It is sent with `Cache-Control: no-store`.
@@ -696,11 +698,21 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Maximum entries to return. Values above 50 are clamped to 50.
+          description: >
+            Maximum entries to return. Values above 1000 are clamped to 1000.
+            Defaults to 20, or to 1000 when `since` is set.
           schema:
             type: integer
             minimum: 1
             default: 20
+        - name: since
+          in: query
+          required: false
+          description: Only starts at or after this RFC 3339 time (inclusive).
+          schema:
+            type: string
+            format: date-time
+            example: "2026-01-01T20:00:00Z"
         - name: format
           in: query
           required: false
@@ -730,7 +742,9 @@ paths:
                   2026-01-01 20:12 UTC  Terminal Club - Buffering dreams
                   2026-01-01 20:15 UTC  Nujabes - Aruarian Dance
         "400":
-          description: limit is not a positive integer, or format is not json or text
+          description: >
+            limit is not a positive integer, since is not an RFC 3339 time, or
+            format is not json or text
           content:
             application/json:
               schema:

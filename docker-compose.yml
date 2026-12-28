@@ -24,7 +24,8 @@ services:
     volumes:
       # Your music, mounted read-only: the service only ever reads it.
       - ${MUSIC_DIR:-./music}:/music:ro
-      # Play history (Bloom filter) and the blocklist, so both survive a restart.
+      # Rotation (Bloom filter), blocklist and play history (lofi-radio.history.json),
+      # so all three survive a restart.
       - bloom-data:/data
     environment:
       PORT: "8080"

@@ -7,6 +7,9 @@ main
 *.bloom
 *.blocked.json
 .blocked-*
+*.history.json
+.history-*
+.bloom-*
 
 # Local configuration and tooling
 .env

@@ -73,8 +73,34 @@ func TestHistoryTrimsToMaxHistory(t *testing.T) {
 	if len(got) != MaxHistory {
 		t.Fatalf("len = %d, want %d", len(got), MaxHistory)
 	}
-	if got[0].Song.ID != "s54" || got[len(got)-1].Song.ID != "s5" {
-		t.Fatalf("kept %s..%s, want s54..s5", got[0].Song.ID, got[len(got)-1].Song.ID)
+	newest, oldest := fmt.Sprintf("s%d", MaxHistory+4), "s5"
+	if got[0].Song.ID != newest || got[len(got)-1].Song.ID != oldest {
+		t.Fatalf("kept %s..%s, want %s..%s", got[0].Song.ID, got[len(got)-1].Song.ID, newest, oldest)
+	}
+}
+
+func TestHistorySince(t *testing.T) {
+	tr := newFakeClockTracker()
+	pushSongs(tr, 5) // s0..s4 start at epoch+1s..epoch+5s
+	tests := []struct {
+		name  string
+		since time.Time
+		limit int
+		want  string
+	}{
+		{name: "inclusive at the boundary", since: epoch.Add(3 * time.Second), limit: MaxHistory, want: "[s4 s3 s2]"},
+		{name: "limit keeps the newest", since: epoch.Add(3 * time.Second), limit: 2, want: "[s4 s3]"},
+		{name: "zero since is everything", limit: MaxHistory, want: "[s4 s3 s2 s1 s0]"},
+		{name: "future since is empty", since: epoch.Add(time.Hour), limit: MaxHistory, want: "[]"},
+		{name: "zero limit is empty", limit: 0, want: "[]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tr.HistorySince(tt.since, tt.limit)
+			if got == nil || fmt.Sprint(ids(got)) != tt.want {
+				t.Fatalf("HistorySince = %v, want %s", ids(got), tt.want)
+			}
+		})
 	}
 }
 
@@ -116,7 +142,7 @@ func TestStateTrackerConcurrentAccess(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			for i := range 100 {
+			for i := range MaxHistory/2 + 1 {
 				tr.SetCurrentSong(&models.Song{ID: fmt.Sprintf("w%d-%d", w, i)})
 			}
 		}()
@@ -536,8 +562,9 @@ func TestLoadHistorySortsAndKeepsNewest(t *testing.T) {
 	if len(got) != MaxHistory {
 		t.Fatalf("len = %d, want %d", len(got), MaxHistory)
 	}
-	if got[0].Song.ID != "s52" || got[len(got)-1].Song.ID != "s3" {
-		t.Fatalf("kept %s..%s, want s52..s3", got[0].Song.ID, got[len(got)-1].Song.ID)
+	newest, oldest := fmt.Sprintf("s%d", MaxHistory+2), "s3"
+	if got[0].Song.ID != newest || got[len(got)-1].Song.ID != oldest {
+		t.Fatalf("kept %s..%s, want %s..%s", got[0].Song.ID, got[len(got)-1].Song.ID, newest, oldest)
 	}
 	if tr.GetCurrentSong() != nil {
 		t.Fatal("LoadHistory set a current song")

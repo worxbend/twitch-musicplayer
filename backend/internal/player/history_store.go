@@ -13,9 +13,10 @@ import (
 
 const historyFileVersion = 1
 
-// maxHistoryFileBytes caps what LoadHistoryFile reads. MaxHistory entries
-// take a few tens of KiB, so a larger file is not one SaveHistory wrote.
-const maxHistoryFileBytes = 1 << 20
+// maxHistoryFileBytes caps what LoadHistoryFile reads. MaxHistory entries of
+// songs with 200-character tags take about 1 MiB, so a file over 4 MiB is not
+// one SaveHistory wrote.
+const maxHistoryFileBytes = 4 << 20
 
 // historyFile is the on-disk JSON shape of the play history.
 type historyFile struct {

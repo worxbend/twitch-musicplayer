@@ -4,5 +4,8 @@
 *.bloom
 *.blocked.json
 .blocked-*
+*.history.json
+.history-*
+.bloom-*
 .DS_Store
 coverage.out

@@ -41,6 +41,9 @@ main
 *.bloom
 *.blocked.json
 .blocked-*
+*.history.json
+.history-*
+.bloom-*
 music/
 
 # local config; copy from config.example.toml

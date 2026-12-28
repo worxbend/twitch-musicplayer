@@ -294,11 +294,15 @@ It answers `Aruarian Dance by Nujabes`, or `Offline` while idle.
 
 ```http
 GET /v1/history?limit=20
+GET /v1/history?since=2026-01-01T20:00:00Z
 ```
 
 Returns the most recent song starts, newest first, in the same `items`/`total` shape as
-`GET /v1/queue`. `limit` defaults to `20`, values above `50` are clamped to `50`, and a
+`GET /v1/queue`. `limit` defaults to `20`, values above `1000` are clamped to `1000`, and a
 non-integer or value below `1` returns `400 {"error":"limit must be a positive integer"}`.
+`since` keeps only starts at or after an RFC 3339 time (inclusive) and raises the default
+`limit` to `1000`, so one request covers a whole stream. A value that is not RFC 3339
+returns `400 {"error":"since must be an RFC3339 time"}`.
 
 ```json
 {
@@ -316,15 +320,18 @@ Add `format=text` for a plain-text setlist, meant for music attribution in a VOD
 description. It lists the same entries oldest first, one UTC line each, as
 `text/plain` with `Cache-Control: no-store`. A song without an artist shows the title
 alone, and an untitled song shows its filename. Any other `format` returns
-`400 {"error":"format must be json or text"}`. The admin **Copy setlist** button uses it.
+`400 {"error":"format must be json or text"}`. The admin **Copy setlist** button uses it
+for the last 50 starts. **Copy since stream start** adds `since`, set to the first start
+after the most recent 30-minute gap.
 
 ```bash
-curl 'http://localhost:8080/v1/history?format=text&limit=50'
+curl 'http://localhost:8080/v1/history?format=text&since=2026-01-01T20:00:00Z'
 2026-01-01 20:12 UTC  Terminal Club - Buffering dreams
 2026-01-01 20:15 UTC  Nujabes - Aruarian Dance
 ```
 
-History holds the last 50 starts and survives a restart. It is saved next to the Bloom
+History holds the last 1000 starts (about 50 hours of 3-minute tracks) and survives a
+restart. It is saved next to the Bloom
 file, with its extension replaced by `.history.json` (`./lofi-radio.bloom` gives
 `./lofi-radio.history.json`), within a minute of a change and on graceful shutdown. A
 corrupt file is logged at startup and replaced on the next save. Song IDs are derived from

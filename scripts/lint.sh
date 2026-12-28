@@ -14,6 +14,16 @@ if ! command -v shellcheck >/dev/null 2>&1; then
   exit 1
 fi
 
+# Runtime state next to the Bloom file, and its atomic-write temp files, must
+# stay out of git and the backend image.
+for state in backend/lofi-radio.bloom backend/lofi-radio.blocked.json backend/lofi-radio.history.json \
+  backend/.history-x backend/.blocked-x backend/.bloom-x; do
+  if ! git check-ignore -q "$state"; then
+    echo "lint: $state is not git-ignored; add its pattern to .gitignore and backend/.dockerignore" >&2
+    exit 1
+  fi
+done
+
 shellcheck -S warning scripts/*.sh
 # The nginx image runs this hook under /bin/sh.
 shellcheck -S warning -s sh frontend/docker-entrypoint.d/*.sh

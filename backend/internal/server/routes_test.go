@@ -177,6 +177,7 @@ func TestHeadOnGetRoutes(t *testing.T) {
 	}{
 		{name: "song list", path: "/v1/songs", wantStatus: http.StatusOK},
 		{name: "history", path: "/v1/history", wantStatus: http.StatusOK},
+		{name: "history since", path: "/v1/history?format=text&since=2026-01-01T00:00:00Z", wantStatus: http.StatusOK},
 		{name: "now playing text", path: "/v1/now-playing.txt", wantStatus: http.StatusOK},
 		{
 			name: "song content", path: "/v1/songs/s/content", wantStatus: http.StatusOK,

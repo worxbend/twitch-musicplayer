@@ -23,6 +23,8 @@ services:
       - "${BACKEND_PORT:-8080}:8080"
     volumes:
       - ${MUSIC_DIR:-./music}:/music:ro
+      # Rotation (Bloom filter), blocklist and play history (lofi-radio.history.json),
+      # so all three survive a restart.
       - bloom-data:/data
     environment:
       PORT: "8080"

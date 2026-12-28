@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"lofi-radio-backend/internal/models"
 	"lofi-radio-backend/internal/player"
@@ -281,7 +282,7 @@ func TestPlayerHistory(t *testing.T) {
 		{name: "empty", target: "/v1/history", wantCode: http.StatusOK},
 		{name: "default limit", target: "/v1/history", songs: 3, wantCode: http.StatusOK, wantTotal: 3},
 		{name: "limit 2", target: "/v1/history?limit=2", songs: 3, wantCode: http.StatusOK, wantTotal: 2},
-		{name: "limit clamped", target: "/v1/history?limit=999", songs: player.MaxHistory + 5, wantCode: http.StatusOK, wantTotal: player.MaxHistory},
+		{name: "limit clamped", target: "/v1/history?limit=5000", songs: player.MaxHistory + 5, wantCode: http.StatusOK, wantTotal: player.MaxHistory},
 		{name: "non-integer limit", target: "/v1/history?limit=abc", wantCode: http.StatusBadRequest},
 		{name: "zero limit", target: "/v1/history?limit=0", wantCode: http.StatusBadRequest},
 	}
@@ -354,7 +355,7 @@ func TestPlayerHistoryText(t *testing.T) {
 			wantTexts: []string{"A - one", "B - two", "C - three"},
 		},
 		{name: "limit keeps the newest", target: "/v1/history?format=text&limit=2", songs: []models.Song{{Title: "a"}, {Title: "b"}, {Title: "c"}}, wantCode: http.StatusOK, wantTexts: []string{"b", "c"}},
-		{name: "limit clamped", target: "/v1/history?format=text&limit=999", songs: manySongs, wantCode: http.StatusOK, wantTexts: manyTexts},
+		{name: "limit clamped", target: "/v1/history?format=text&limit=5000", songs: manySongs, wantCode: http.StatusOK, wantTexts: manyTexts},
 		{name: "no artist", target: "/v1/history?format=text", songs: []models.Song{{Title: "solo"}}, wantCode: http.StatusOK, wantTexts: []string{"solo"}},
 		{name: "empty title uses filename", target: "/v1/history?format=text", songs: []models.Song{{Artist: "A", Filename: "rainy.day.mp3"}}, wantCode: http.StatusOK, wantTexts: []string{"A - rainy.day"}},
 		{name: "control chars stay on one line", target: "/v1/history?format=text", songs: []models.Song{{Artist: "A\r", Title: "x\ny\u2028z"}, {Title: "next"}}, wantCode: http.StatusOK, wantTexts: []string{"A - x y z", "next"}},
@@ -406,6 +407,89 @@ func TestPlayerHistoryText(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// sinceTracker holds 30 starts, "0".."29", one minute apart from
+// 2026-01-01T00:00:00Z, so ?since=2026-01-01T00:05:00Z covers "5".."29".
+func sinceTracker() *player.StateTracker {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	entries := make([]player.PlayEntry, 30)
+	for i := range entries {
+		entries[i] = player.PlayEntry{
+			Song:      models.Song{ID: strconv.Itoa(i), Title: "t" + strconv.Itoa(i)},
+			StartedAt: start.Add(time.Duration(i) * time.Minute),
+		}
+	}
+	st := player.NewStateTracker()
+	st.LoadHistory(entries)
+	return st
+}
+
+func TestPlayerHistorySince(t *testing.T) {
+	tests := []struct {
+		name      string
+		target    string
+		wantFirst int // newest id
+		wantTotal int
+	}{
+		{name: "no limit returns the whole window", target: "/v1/history?since=2026-01-01T00:05:00Z", wantFirst: 29, wantTotal: 25},
+		{name: "offset is honored", target: "/v1/history?since=2026-01-01T02:25:00%2B02:00", wantFirst: 29, wantTotal: 5},
+		{name: "explicit limit keeps the newest", target: "/v1/history?since=2026-01-01T00:05:00Z&limit=3", wantFirst: 29, wantTotal: 3},
+		{name: "future since is empty", target: "/v1/history?since=2026-01-02T00:00:00Z", wantTotal: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serve(t, playerRouter(&fakeQueueManager{}, fakeCounter{}, &fakeBroadcaster{}, sinceTracker()), http.MethodGet, tt.target, "", nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+			}
+			var got struct {
+				Items []player.PlayEntry `json:"items"`
+				Total int                `json:"total"`
+			}
+			decodeBody(t, rec, &got)
+			if got.Total != tt.wantTotal || len(got.Items) != tt.wantTotal {
+				t.Fatalf("total = %d, items = %d, want %d", got.Total, len(got.Items), tt.wantTotal)
+			}
+			for i, item := range got.Items {
+				if want := strconv.Itoa(tt.wantFirst - i); item.Song.ID != want {
+					t.Fatalf("items[%d].song.id = %s, want %s (newest first)", i, item.Song.ID, want)
+				}
+			}
+		})
+	}
+}
+
+func TestPlayerHistorySinceText(t *testing.T) {
+	rec := serve(t, playerRouter(&fakeQueueManager{}, fakeCounter{}, &fakeBroadcaster{}, sinceTracker()), http.MethodGet, "/v1/history?format=text&since=2026-01-01T00:05:00Z", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	lines := strings.Split(strings.TrimSuffix(rec.Body.String(), "\n"), "\n")
+	if len(lines) != 25 {
+		t.Fatalf("got %d lines, want 25:\n%s", len(lines), rec.Body.String())
+	}
+	if lines[0] != "2026-01-01 00:05 UTC  t5" || lines[24] != "2026-01-01 00:29 UTC  t29" {
+		t.Fatalf("lines = %q..%q, want t5..t29 oldest first", lines[0], lines[24])
+	}
+}
+
+func TestPlayerHistoryRejectsBadSince(t *testing.T) {
+	for _, target := range []string{
+		"/v1/history?since=yesterday",
+		"/v1/history?since=2026-01-01",
+		"/v1/history?format=text&since=2026-01-01T00:00:00",
+	} {
+		rec := serve(t, playerRouter(&fakeQueueManager{}, fakeCounter{}, &fakeBroadcaster{}, sinceTracker()), http.MethodGet, target, "", nil)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400", target, rec.Code)
+		}
+		var body map[string]string
+		decodeBody(t, rec, &body)
+		if body["error"] != "since must be an RFC3339 time" {
+			t.Fatalf("%s: error body = %v", target, body)
+		}
 	}
 }
 

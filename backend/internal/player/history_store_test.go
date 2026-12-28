@@ -38,6 +38,28 @@ func TestHistoryFileRoundTrip(t *testing.T) {
 	}
 }
 
+func TestFullHistoryOfLongTagsFitsTheFileCap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "radio.history.json")
+	long := strings.Repeat("x", 200)
+	want := make([]PlayEntry, MaxHistory)
+	for i := range want {
+		want[i] = PlayEntry{
+			Song:      models.Song{ID: strings.Repeat("f", 64), Title: long, Artist: long, Album: long, Filename: long, AddedAt: epoch},
+			StartedAt: epoch.Add(time.Duration(i) * 3 * time.Minute),
+		}
+	}
+	if err := SaveHistory(path, want); err != nil {
+		t.Fatalf("SaveHistory: %v", err)
+	}
+	got, err := LoadHistoryFile(path)
+	if err != nil {
+		t.Fatalf("LoadHistoryFile: %v", err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("round trip lost entries: got %d, want %d", len(got), len(want))
+	}
+}
+
 func TestSaveHistoryIsOwnerOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "radio.history.json")
 	if err := SaveHistory(path, []PlayEntry{{Song: models.Song{ID: "a"}, StartedAt: epoch}}); err != nil {

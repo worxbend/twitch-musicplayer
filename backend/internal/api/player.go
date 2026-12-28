@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"lofi-radio-backend/internal/models"
@@ -151,10 +152,12 @@ func (h *PlayerHandler) State(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, state)
 }
 
-// History handles GET /v1/history?limit=N&format=json|text. It returns the
-// most recent song starts. limit defaults to 20 and is clamped to
-// player.MaxHistory. format=json (the default) is {items,total}, newest first;
-// format=text is a plain-text setlist, oldest first, for VOD music credits.
+// History handles GET /v1/history?limit=N&since=RFC3339&format=json|text. It
+// returns the most recent song starts, only those at or after since when it is
+// set. limit defaults to 20, or to player.MaxHistory with since, and is clamped
+// to player.MaxHistory. format=json (the default) is {items,total}, newest
+// first; format=text is a plain-text setlist, oldest first, for VOD music
+// credits.
 func (h *PlayerHandler) History(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	format := q.Get("format")
@@ -162,7 +165,16 @@ func (h *PlayerHandler) History(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format must be json or text")
 		return
 	}
+	var since time.Time
 	limit := defaultHistoryLimit
+	if raw := q.Get("since"); raw != "" {
+		parsed, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "since must be an RFC3339 time")
+			return
+		}
+		since, limit = parsed, player.MaxHistory
+	}
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
@@ -172,7 +184,7 @@ func (h *PlayerHandler) History(w http.ResponseWriter, r *http.Request) {
 		limit = min(n, player.MaxHistory)
 	}
 
-	items := h.stateTracker.History(limit)
+	items := h.stateTracker.HistorySince(since, limit)
 	if format == "text" {
 		writeSetlist(w, items)
 		return

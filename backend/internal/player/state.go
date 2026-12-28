@@ -8,8 +8,10 @@ import (
 	"lofi-radio-backend/internal/models"
 )
 
-// MaxHistory is how many song starts the tracker remembers.
-const MaxHistory = 50
+// MaxHistory is how many song starts the tracker remembers: about 50 hours
+// of 3-minute tracks, enough for a whole stream's VOD setlist. It bounds the
+// memory and the saved file; the oldest start is dropped first.
+const MaxHistory = 1000
 
 // PlayEntry records one song start. The song is stored by value so callers
 // cannot mutate history through a shared pointer.
@@ -265,11 +267,17 @@ func ElapsedSecs(elapsed time.Duration) *float64 {
 // History returns up to limit recorded starts, newest first, in a new slice.
 // A limit <= 0 returns an empty slice.
 func (t *StateTracker) History(limit int) []PlayEntry {
+	return t.HistorySince(time.Time{}, limit)
+}
+
+// HistorySince returns up to limit recorded starts at or after since, newest
+// first, in a new slice. A limit <= 0 returns an empty slice. The walk stops at
+// the first older start, since history is kept oldest first.
+func (t *StateTracker) HistorySince(since time.Time, limit int) []PlayEntry {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	n := max(0, min(limit, len(t.history)))
-	out := make([]PlayEntry, 0, n)
-	for i := len(t.history) - 1; len(out) < n; i-- {
+	out := make([]PlayEntry, 0, max(0, min(limit, len(t.history))))
+	for i := len(t.history) - 1; i >= 0 && len(out) < limit && !t.history[i].StartedAt.Before(since); i-- {
 		out = append(out, t.history[i])
 	}
 	return out
