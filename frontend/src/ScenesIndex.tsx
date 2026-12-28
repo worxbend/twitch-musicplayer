@@ -21,6 +21,16 @@ const studies: Record<string, { medium: string; description: string }> = {
   ribbon: { medium: 'Waveform / silk', description: 'Layers of aurora silk curl through the dark. Slow movement, vivid colour, soft edges.' },
   line: { medium: 'Waveform / topography', description: 'Stacked contours map an imaginary landscape, redrawn by every passing phrase.' },
   lens: { medium: 'Frequency / refraction', description: 'A dimensional array of prisms catches the signal in translucent, colour-shifting planes.' },
+  plasma: { medium: 'Field / interference', description: 'Multi-harmonic plasma waves swell and shimmer in real time, warped by bass and live waveform energy.' },
+  vortex: { medium: 'Tunnel / spiral', description: 'Concentric acoustic depth rings stream outward along twisted spiral ribs as the music drives the throat.' },
+  metaballs: { medium: 'Fluid / metaballs', description: 'Organic ferrofluid energy pools fuse on bass hits and split apart into luminous liquid contours.' },
+  lightning: { medium: 'Discharge / voltage', description: 'High-voltage plasma arcs leap between orbiting poles, carrying the raw waveform as crackling current.' },
+  ripples: { medium: 'Cymatics / waves', description: 'Resonant water-table petals oscillate continuously while beat-triggered shockwaves radiate outward.' },
+  mandala: { medium: 'Symmetry / radial', description: 'Eight-fold kaleidoscopic geometry unfolds in layered crystalline tiers and a blooming waveform rosette.' },
+  warp: { medium: '3D / hyperspace', description: 'Starlight streaks accelerate radially from a vanishing throat, stretching with every spectral surge.' },
+  aurora: { medium: 'Curtain / atmosphere', description: 'Vertical drapes of northern light ripple across the dark, lifted skyward by each harmonic band.' },
+  synthgrid: { medium: 'Perspective / horizon', description: 'An endless 3D floor scrolls beneath twin audio-sculpted mountain ridges and a pulsing sliced sun.' },
+  flow: { medium: 'Fluid / currents', description: 'Bioluminescent streams glide through a live curl-noise vector field, parting on every beat gust.' },
 };
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
@@ -51,8 +61,10 @@ export function ScenesIndex() {
     document.documentElement.classList.remove('scenes-index-page');
     window.clearTimeout(timer);
   });
-  const sceneURL = (slug: string, overlay = false) =>
-    `/${slug}${overlay ? '-overlay' : ''}?ramp=${ramp()}`;
+  const sceneURL = (slug: string, variant: 'scene' | 'bg' | 'overlay' = 'scene') => {
+    const suffix = variant === 'overlay' ? '-overlay' : variant === 'bg' ? '-bg' : '';
+    return `/${slug}${suffix}?ramp=${ramp()}`;
+  };
   async function copy(path: string) {
     const url = `${window.location.origin}${path}`;
     window.clearTimeout(timer);
@@ -77,7 +89,7 @@ export function ScenesIndex() {
           <div>
             <p class="collection-caption">The visual instrument collection</p>
             <h1>A different way<br />to see sound.</h1>
-            <p>Seven signal studies and a place to watch the rain. Find the atmosphere for your next listening session or live broadcast.</p>
+            <p>{SCENES.length} sound-reactive scenes and a place to watch the rain. Find the atmosphere for your next listening session or live broadcast.</p>
           </div>
           <aside class="setup-note" aria-label="OBS setup">
             <div class="setup-note-title">From the observatory to your stream</div>
@@ -86,7 +98,7 @@ export function ScenesIndex() {
               <li>Copy its browser-source URL.</li>
               <li>Paste into OBS. Set to 1920 × 1080.</li>
             </ol>
-            <p>Use an overlay for a transparent background.</p>
+            <p>Use a background URL for a clean full-screen canvas, or an overlay for transparency.</p>
           </aside>
         </section>
         <div class="scene-toolbar">
@@ -106,11 +118,13 @@ export function ScenesIndex() {
                 <p>{studies[scene.slug]?.description || scene.description}</p>
                 <div class="scene-links">
                   <a class="btn btn-primary" href={sceneURL(scene.slug)}>Open scene <span aria-hidden="true">↗</span></a>
-                  <a class="btn" href={sceneURL(scene.slug, true)}>Overlay <span aria-hidden="true">↗</span></a>
+                  <a class="btn" href={sceneURL(scene.slug, 'bg')}>Background <span aria-hidden="true">↗</span></a>
+                  <a class="btn" href={sceneURL(scene.slug, 'overlay')}>Overlay <span aria-hidden="true">↗</span></a>
                 </div>
                 <div class="scene-urls">
                   <button class="scene-url" onClick={() => void copy(sceneURL(scene.slug))} aria-label={`Copy ${scene.label} scene URL`}><span>/{scene.slug}</span><span class="copy-hint">copy ⧉</span></button>
-                  <button class="scene-url" onClick={() => void copy(sceneURL(scene.slug, true))} aria-label={`Copy ${scene.label} overlay URL`}><span>/{scene.slug}-overlay</span><span class="copy-hint">copy ⧉</span></button>
+                  <button class="scene-url" onClick={() => void copy(sceneURL(scene.slug, 'bg'))} aria-label={`Copy ${scene.label} background URL`}><span>/{scene.slug}-bg</span><span class="copy-hint">copy ⧉</span></button>
+                  <button class="scene-url" onClick={() => void copy(sceneURL(scene.slug, 'overlay'))} aria-label={`Copy ${scene.label} overlay URL`}><span>/{scene.slug}-overlay</span><span class="copy-hint">copy ⧉</span></button>
                 </div>
               </div>
             </article>

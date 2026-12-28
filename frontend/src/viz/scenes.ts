@@ -15,6 +15,16 @@ import { DotMatrixVisualizer } from './DotMatrixVisualizer.ts';
 import { RibbonVisualizer } from './RibbonVisualizer.ts';
 import { LineWaveVisualizer } from './LineWaveVisualizer.ts';
 import { LensWaveVisualizer } from './LensWaveVisualizer.ts';
+import { PlasmaVisualizer } from './PlasmaVisualizer.ts';
+import { VortexVisualizer } from './VortexVisualizer.ts';
+import { MetaballVisualizer } from './MetaballVisualizer.ts';
+import { LightningVisualizer } from './LightningVisualizer.ts';
+import { RipplesVisualizer } from './RipplesVisualizer.ts';
+import { KaleidoscopeVisualizer } from './KaleidoscopeVisualizer.ts';
+import { StarfieldWarpVisualizer } from './StarfieldWarpVisualizer.ts';
+import { AuroraVisualizer } from './AuroraVisualizer.ts';
+import { SynthGridVisualizer } from './SynthGridVisualizer.ts';
+import { FlowFieldVisualizer } from './FlowFieldVisualizer.ts';
 
 export interface SceneBuildOptions {
   showBackground: boolean;
@@ -96,5 +106,85 @@ export const SCENES: SceneDef[] = [
     icon: '💠',
     pageClass: 'scene-page',
     create: (app, audio, o) => new LensWaveVisualizer(app, audio, o),
+  },
+  {
+    slug: 'plasma',
+    label: 'Sound Plasma',
+    description: 'A multi-harmonic interference plasma field warped by bass and live waveform energy.',
+    icon: '🟣',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new PlasmaVisualizer(app, audio, o),
+  },
+  {
+    slug: 'vortex',
+    label: 'Harmonic Vortex',
+    description: 'A rotating 3D acoustic spiral tunnel streaming spectral depth rings outward.',
+    icon: '🌀',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new VortexVisualizer(app, audio, o),
+  },
+  {
+    slug: 'metaballs',
+    label: 'Liquid Plasma',
+    description: 'Organic ferrofluid energy pools that swell, merge, and split with the music.',
+    icon: '🫧',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new MetaballVisualizer(app, audio, o),
+  },
+  {
+    slug: 'lightning',
+    label: 'Tesla Arcs',
+    description: 'High-voltage plasma discharges shaped by the live waveform between orbiting poles.',
+    icon: '⚡',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new LightningVisualizer(app, audio, o),
+  },
+  {
+    slug: 'ripples',
+    label: 'Sonic Ripples',
+    description: 'Cymatic standing-wave petals and expanding shockwave rings triggered by transients.',
+    icon: '◎',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new RipplesVisualizer(app, audio, o),
+  },
+  {
+    slug: 'mandala',
+    label: 'Mandala Pulse',
+    description: 'Eight-fold kaleidoscopic sacred geometry blooming symmetrically to every phrase.',
+    icon: '✴️',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new KaleidoscopeVisualizer(app, audio, o),
+  },
+  {
+    slug: 'warp',
+    label: 'Starfield Warp',
+    description: 'Hyperspace starlight streaks and frequency-reactive warp rings accelerating on bass.',
+    icon: '✨',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new StarfieldWarpVisualizer(app, audio, o),
+  },
+  {
+    slug: 'aurora',
+    label: 'Borealis',
+    description: 'Shimmering vertical curtains of northern light lifted by logarithmic frequency bands.',
+    icon: '🌌',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new AuroraVisualizer(app, audio, o),
+  },
+  {
+    slug: 'synthgrid',
+    label: 'Horizon Grid',
+    description: 'A scrolling 3D perspective floor beneath twin audio mountain ridges and a sliced sun.',
+    icon: '🌅',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new SynthGridVisualizer(app, audio, o),
+  },
+  {
+    slug: 'flow',
+    label: 'Flow Field',
+    description: 'Bioluminescent particle currents tracing smooth silk ribbons along a reactive curl field.',
+    icon: '🍃',
+    pageClass: 'scene-page',
+    create: (app, audio, o) => new FlowFieldVisualizer(app, audio, o),
   },
 ];

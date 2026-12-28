@@ -102,7 +102,10 @@ The frontend starts at `http://localhost:3000`.
   lifecycle contracts, screenshots, and browser verification.
 - `src/viz/OscilloscopeVisualizer.ts`, `BarSpectrumVisualizer.ts`,
   `MirrorWaveVisualizer.ts`, `DotMatrixVisualizer.ts`, `RibbonVisualizer.ts`,
-  `LineWaveVisualizer.ts`, `LensWaveVisualizer.ts`: the individual scenes.
+  `LineWaveVisualizer.ts`, `LensWaveVisualizer.ts`, `PlasmaVisualizer.ts`,
+  `VortexVisualizer.ts`, `MetaballVisualizer.ts`, `LightningVisualizer.ts`,
+  `RipplesVisualizer.ts`, `KaleidoscopeVisualizer.ts`, `StarfieldWarpVisualizer.ts`,
+  `AuroraVisualizer.ts`, `SynthGridVisualizer.ts`, `FlowFieldVisualizer.ts`: the individual scenes.
 - `src/viz/types.ts`: the `Visualizer` interface and the `AudioFrame` contract.
 
 > [!IMPORTANT]
@@ -181,10 +184,12 @@ This keeps playback state aligned with the backend protocol and avoids competing
 | `/scenes` | `ScenesIndex` | no |
 | `/now-playing` | `NowPlayingOverlay` | yes |
 | `/<slug>` (every scene in `src/viz/scenes.ts`) | `SceneApp` | no |
+| `/<slug>-bg` (chrome-free opaque OBS background) | `SceneApp` | no |
 | `/<slug>-overlay` | `SceneApp` | yes |
 
-`?transparent=1` forces transparency on the opaque `/<slug>` scene routes (`matchScene` in
-`src/viz/scenes.ts`); it does not affect `/`, `/overlay` or `/now-playing`.
+`?bg=1` selects the chrome-free opaque background variant on `/<slug>`, and `?transparent=1`
+forces transparency on `/<slug>` or `/<slug>-bg` (`resolveRoute` in `src/routes.ts`);
+neither affects `/`, `/overlay` or `/now-playing`.
 
 `OverlayApp` adds the `overlay-page` class to the document element, and its transparent
 variant also adds `logo-overlay-page`, which drops the page background so OBS can composite

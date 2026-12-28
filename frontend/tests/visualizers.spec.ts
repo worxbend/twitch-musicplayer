@@ -12,6 +12,16 @@ const compositions = [
   { slug: 'ribbon', label: 'Ribbon' },
   { slug: 'line', label: 'Trace' },
   { slug: 'lens', label: 'Facets' },
+  { slug: 'plasma', label: 'Sound Plasma' },
+  { slug: 'vortex', label: 'Harmonic Vortex' },
+  { slug: 'metaballs', label: 'Liquid Plasma' },
+  { slug: 'lightning', label: 'Tesla Arcs' },
+  { slug: 'ripples', label: 'Sonic Ripples' },
+  { slug: 'mandala', label: 'Mandala Pulse' },
+  { slug: 'warp', label: 'Starfield Warp' },
+  { slug: 'aurora', label: 'Borealis' },
+  { slug: 'synthgrid', label: 'Horizon Grid' },
+  { slug: 'flow', label: 'Flow Field' },
 ];
 const rampNames = ['SPECTRUM', 'AURORA', 'EMBER', 'NEON', 'VU'];
 
@@ -560,6 +570,22 @@ for (const viewport of [{ width: 320, height: 740 }, { width: 740, height: 360 }
     expect(errors).toEqual([]);
   });
 }
+
+test('OBS background route /<slug>-bg renders chrome-free full-viewport opaque artwork', async ({ page }) => {
+  const errors = recordErrors(page);
+  await station(page);
+  await page.setViewportSize({ width: 960, height: 540 });
+  await page.goto('/plasma-bg?ramp=EMBER');
+  await paintedFrame(page);
+  await expect(page.locator('.player-deck')).toHaveCount(0);
+  await expect(page.locator('.terminal-header')).toHaveCount(0);
+  const canvas = await page.locator('#stage canvas').boundingBox();
+  expect(canvas).not.toBeNull();
+  expect(canvas!.width).toBeGreaterThanOrEqual(958);
+  expect(canvas!.height).toBeGreaterThanOrEqual(538);
+  expect(await colouredImagePixels(page, await page.locator('#stage canvas').screenshot())).toBeGreaterThan(200);
+  expect(errors).toEqual([]);
+});
 
 // WCAG 1.4.10: 400% zoom on a 1280×1024 window leaves a 320×256 CSS viewport.
 // The opaque player page must scroll so the deck and footer stay reachable.

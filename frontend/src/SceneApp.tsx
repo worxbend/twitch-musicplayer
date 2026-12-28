@@ -10,6 +10,8 @@ import { startRadio, type RadioHandle } from './audio/radioSession';
 interface Props {
   scene: SceneDef;
   transparent?: boolean;
+  /** Chrome-free opaque full-viewport background for OBS browser sources. */
+  backgroundOnly?: boolean;
   /** Colour ramp name from the ?ramp= query parameter. */
   ramp?: string;
 }
@@ -17,13 +19,14 @@ interface Props {
 /**
  * One visualizer page. Every scene in the catalogue renders through this
  * component, so they all share the same playback wiring, broadcast workspace,
- * and transparent-overlay behaviour.
+ * and OBS source behaviour.
  *
- * The opaque variant shows the shared player UI. The transparent variant
- * shows the visuals alone, so it can be composited over other sources
- * in OBS without a background or any text.
+ * The default opaque variant shows the shared player UI. The background-only
+ * variant renders the full-screen opaque canvas without chrome, and the
+ * transparent variant omits both chrome and backdrop for compositing in OBS.
  */
 export function SceneApp(props: Props) {
+  const chromeFree = () => Boolean(props.transparent || props.backgroundOnly);
   const [trackName, setTrackName] = createSignal('Waiting for a track…');
   const [trackArtist, setTrackArtist] = createSignal('lofi radio · 24/7');
   const [trackCover, setTrackCover] = createSignal<string | undefined>();
@@ -35,7 +38,8 @@ export function SceneApp(props: Props) {
   let radio: RadioHandle | null = null;
 
   onMount(() => {
-    document.title = `lofi.radio — ${props.scene.label}${props.transparent ? ' overlay' : ''}`;
+    const suffix = props.transparent ? ' overlay' : props.backgroundOnly ? ' background' : '';
+    document.title = `lofi.radio — ${props.scene.label}${suffix}`;
     const root = document.documentElement;
     // Transparent pages get the overlay class only, so the page background
     // stays clear for compositing. Opaque pages get the scene's own backdrop.
@@ -45,7 +49,7 @@ export function SceneApp(props: Props) {
     root.classList.add(pageClass);
 
     const retryPending = () => radio?.retryPendingPlay();
-    if (props.transparent) window.addEventListener('pointerdown', retryPending);
+    if (chromeFree()) window.addEventListener('pointerdown', retryPending);
 
     onCleanup(() => {
       window.removeEventListener('pointerdown', retryPending);
@@ -58,8 +62,8 @@ export function SceneApp(props: Props) {
     radio?.dispose();
     radio = startRadio({
       audio,
-      // OBS overlay sources must never claim the OS media session.
-      session: props.transparent ? null : getMediaSession(),
+      // OBS browser sources must never claim the OS media session.
+      session: chromeFree() ? null : getMediaSession(),
       placeholder: 'Waiting for a track…',
       untitled: 'Waiting for a track…',
       artistFallback: 'lofi radio · 24/7',
@@ -92,7 +96,7 @@ export function SceneApp(props: Props) {
           })
         }
       />
-      {!props.transparent && (
+      {!chromeFree() && (
         <PlayerUI
           trackName={trackName}
           trackArtist={trackArtist}

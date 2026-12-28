@@ -27,6 +27,14 @@ render(
         return <ScenesIndex />;
       case 'now-playing':
         return <NowPlayingOverlay {...parseNowPlayingOptions(search)} />;
+      case 'scene-bg':
+        return (
+          <SceneApp
+            scene={SCENES.find(s => s.slug === route.slug)!}
+            backgroundOnly
+            ramp={ramp}
+          />
+        );
       case 'scene':
         return (
           <SceneApp

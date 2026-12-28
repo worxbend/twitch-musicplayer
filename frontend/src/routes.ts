@@ -9,6 +9,7 @@ export type Route =
   | { kind: 'scenes' }
   | { kind: 'now-playing' }
   | { kind: 'scene'; slug: string; transparent: boolean }
+  | { kind: 'scene-bg'; slug: string }
   | { kind: 'player' };
 
 const FIXED: Readonly<Record<string, Route>> = {
@@ -22,16 +23,26 @@ const FIXED: Readonly<Record<string, Route>> = {
 
 /**
  * Leading and trailing slashes are ignored, so `/overlay/` is `/overlay`.
- * A scene is opaque at `/<slug>` and transparent at `/<slug>-overlay`;
- * `?transparent=1` forces transparency on either. Anything else is the player.
+ * A scene is the player at `/<slug>`, a chrome-free opaque OBS background at
+ * `/<slug>-bg` (or `?bg=1`), and transparent at `/<slug>-overlay`;
+ * `?transparent=1` forces transparency on any of them. Anything else is the player.
  */
 export function resolveRoute(pathname: string, search: string, sceneSlugs: readonly string[]): Route {
   const path = pathname.replace(/^\/+|\/+$/g, '');
   if (Object.hasOwn(FIXED, path)) return FIXED[path];
 
-  const forced = new URLSearchParams(search).get('transparent') === '1';
+  const params = new URLSearchParams(search);
+  const forced = params.get('transparent') === '1';
+  const bgOnly = params.get('bg') === '1';
   for (const slug of sceneSlugs) {
-    if (path === slug) return { kind: 'scene', slug, transparent: forced };
+    if (path === slug) {
+      if (forced) return { kind: 'scene', slug, transparent: true };
+      if (bgOnly) return { kind: 'scene-bg', slug };
+      return { kind: 'scene', slug, transparent: false };
+    }
+    if (path === `${slug}-bg`) {
+      return forced ? { kind: 'scene', slug, transparent: true } : { kind: 'scene-bg', slug };
+    }
     if (path === `${slug}-overlay`) return { kind: 'scene', slug, transparent: true };
   }
   return { kind: 'player' };

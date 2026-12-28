@@ -62,10 +62,21 @@ copyable links.
 | 🎗️ Ribbon | `/ribbon` | Smooth gradient-filled blob that flows rather than flickers |
 | 📈 Trace | `/line` | Sharp polyline with a colour sweep along its length |
 | 💠 Facets | `/lens` | Overlapping mirrored diamonds, coloured like a level meter |
+| 🟣 Sound Plasma | `/plasma` | Multi-harmonic interference plasma field warped by bass and waveform energy |
+| 🌀 Harmonic Vortex | `/vortex` | Rotating 3D acoustic spiral tunnel streaming spectral depth rings outward |
+| 🫧 Liquid Plasma | `/metaballs` | Organic ferrofluid metaballs that swell, merge, and split to the music |
+| ⚡ Tesla Arcs | `/lightning` | High-voltage waveform plasma bolts arcing between orbiting poles |
+| ◎ Sonic Ripples | `/ripples` | Cymatic standing-wave petals and beat-triggered radial shockwaves |
+| ✴️ Mandala Pulse | `/mandala` | Eight-fold kaleidoscopic sacred geometry blooming symmetrically |
+| ✨ Starfield Warp | `/warp` | Hyperspace starlight streaks and warp rings accelerating on bass |
+| 🌌 Borealis | `/aurora` | Shimmering vertical curtains of northern light lifted by frequency bands |
+| 🌅 Horizon Grid | `/synthgrid` | Scrolling 3D perspective floor, twin audio ridges, and a sliced sun |
+| 🍃 Flow Field | `/flow` | Bioluminescent particle currents gliding along a reactive curl field |
 
-Every scene also has a **transparent** twin at `/<name>-overlay` — `/bars-overlay`,
-`/mirror-overlay` and so on — with no background and no text, for compositing over other
-sources in OBS.
+Every scene has two chrome-free OBS browser-source variants:
+
+- **`/<name>-bg`** (or `?bg=1`) — full-screen **opaque background** with no player controls or text, ready for a 1920 × 1080 OBS background source (for example `/plasma-bg?ramp=EMBER`).
+- **`/<name>-overlay`** (or `?transparent=1`) — full-screen **transparent overlay** with no background and no text, for compositing over cameras or gameplay in OBS (for example `/plasma-overlay`, `/bars-overlay`).
 
 Plus the two original pages:
 
@@ -131,6 +142,7 @@ Two more query parameters:
 
 | Parameter | Effect |
 |:--|:--|
+| `?bg=1` | Full-screen chrome-free opaque OBS background on any catalogue scene at `/<name>` |
 | `?transparent=1` | Force a transparent background on any catalogue scene at `/<name>` |
 | `?autoplay=1` | Start audio without waiting for a click |
 

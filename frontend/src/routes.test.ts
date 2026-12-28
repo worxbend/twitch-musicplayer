@@ -42,6 +42,20 @@ test('a scene slug is the opaque scene', () => {
   assert.deepEqual(route('/bars/'), { kind: 'scene', slug: 'bars', transparent: false });
 });
 
+test('a scene slug with -bg is the chrome-free opaque OBS background', () => {
+  assert.deepEqual(route('/bars-bg'), { kind: 'scene-bg', slug: 'bars' });
+  assert.deepEqual(route('/bars-bg/'), { kind: 'scene-bg', slug: 'bars' });
+});
+
+test('?bg=1 turns a scene slug into the chrome-free background', () => {
+  assert.deepEqual(route('/bars', '?bg=1'), { kind: 'scene-bg', slug: 'bars' });
+});
+
+test('?transparent=1 overrides -bg and ?bg=1', () => {
+  assert.deepEqual(route('/bars-bg', '?transparent=1'), { kind: 'scene', slug: 'bars', transparent: true });
+  assert.deepEqual(route('/bars', '?bg=1&transparent=1'), { kind: 'scene', slug: 'bars', transparent: true });
+});
+
 test('a scene slug with -overlay is transparent', () => {
   assert.deepEqual(route('/bars-overlay'), { kind: 'scene', slug: 'bars', transparent: true });
   assert.deepEqual(route('/bars-overlay/'), { kind: 'scene', slug: 'bars', transparent: true });
